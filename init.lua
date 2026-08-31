@@ -4,6 +4,99 @@
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 
+-- vscode-neovim 中，VSCode 负责 LSP、补全、语法高亮和窗口/UI。
+-- 这里只保留 Neovim 的编辑能力，并把常用快捷键转发给 VSCode。
+local in_vscode = vim.g.vscode
+
+if in_vscode then
+  local vscode = require("vscode")
+
+  local function vscode_action(command)
+    return function()
+      vscode.action(command)
+    end
+  end
+
+  local function map(lhs, command, desc)
+    vim.keymap.set("n", lhs, vscode_action(command), {
+      desc = desc,
+      silent = true,
+    })
+  end
+
+  map("<leader>e", "workbench.view.explorer", "Toggle Explorer")
+  map("<leader>ff", "workbench.action.quickOpen", "Find Files")
+  map("<leader>fg", "workbench.action.findInFiles", "Live Grep")
+  map("<leader>fb", "workbench.action.showAllEditors", "Find Buffers")
+  map("<leader>cd", "workbench.actions.view.problems", "Show Problems")
+
+  map("gd", "editor.action.revealDefinition", "Go to Definition")
+  map("gr", "editor.action.goToReferences", "Find References")
+  map("K", "editor.action.showHover", "Show Hover")
+  map("<leader>rn", "editor.action.rename", "Rename Symbol")
+  map("<leader>ca", "editor.action.quickFix", "Code Action")
+  map("]d", "editor.action.marker.next", "Next Diagnostic")
+  map("[d", "editor.action.marker.prev", "Previous Diagnostic")
+
+  -- flash.nvim 是跳转/编辑插件，可以在 VSCode Neovim 中保留。
+  -- 这里单独启动 lazy.nvim，只加载 flash，不加载其他 Neovim UI 插件。
+  local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+  if vim.uv.fs_stat(lazypath) then
+    vim.opt.rtp:prepend(lazypath)
+    require("lazy").setup({
+      {
+        "folke/flash.nvim",
+        event = "VeryLazy",
+        opts = {},
+        keys = {
+          {
+            "s",
+            mode = { "n", "x", "o" },
+            function()
+              require("flash").jump()
+            end,
+            desc = "Flash jump",
+          },
+          {
+            "S",
+            mode = { "n", "x", "o" },
+            function()
+              require("flash").treesitter()
+            end,
+            desc = "Flash Treesitter",
+          },
+          {
+            "r",
+            mode = "o",
+            function()
+              require("flash").remote()
+            end,
+            desc = "Remote Flash",
+          },
+          {
+            "R",
+            mode = { "o", "x" },
+            function()
+              require("flash").treesitter_search()
+            end,
+            desc = "Treesitter search",
+          },
+          {
+            "<C-s>",
+            mode = "c",
+            function()
+              require("flash").toggle()
+            end,
+            desc = "Toggle Flash search",
+          },
+        },
+      },
+    })
+  else
+    vim.notify("lazy.nvim not found; flash.nvim is disabled in VSCode", vim.log.levels.WARN)
+  end
+end
+
 vim.opt.number = true
 vim.opt.relativenumber = true
 vim.opt.expandtab = true
@@ -19,25 +112,41 @@ vim.opt.smartcase = true
 --（可选）mac 上剪贴板通常 OK；如果你遇到远程/TTY怪问题再关
 vim.opt.clipboard = "unnamedplus"
 
---------------------------------------------------
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = { "c", "cpp" },
+  callback = function()
+    vim.opt_local.expandtab = true
+    vim.opt_local.tabstop = 2
+    vim.opt_local.shiftwidth = 2
+    vim.opt_local.softtabstop = 2
+  end,
+})
+
+-- 诊断信息快捷键。
+if not in_vscode then
+  vim.keymap.set("n", "<leader>cd", vim.diagnostic.open_float, { desc = "Show diagnostic" })
+  vim.keymap.set("n", "]d", vim.diagnostic.goto_next, { desc = "Next diagnostic" })
+  vim.keymap.set("n", "[d", vim.diagnostic.goto_prev, { desc = "Previous diagnostic" })
+end
+
 -- lazy.nvim 本体（不自动 clone，避免卡死）
 --------------------------------------------------
-local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.uv.fs_stat(lazypath) then
-  vim.api.nvim_err_writeln(
-    "lazy.nvim not found.\n" ..
-    "Please install it with:\n" ..
-    "git clone https://github.com/folke/lazy.nvim.git " .. lazypath
-  )
-  return
-end
-vim.opt.rtp:prepend(lazypath)
+if not in_vscode then
+  local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+  if not vim.uv.fs_stat(lazypath) then
+    vim.api.nvim_err_writeln(
+      "lazy.nvim not found.\n" ..
+      "Please install it with:\n" ..
+      "git clone https://github.com/folke/lazy.nvim.git " .. lazypath
+    )
+  else
+    vim.opt.rtp:prepend(lazypath)
 
---------------------------------------------------
--- 插件配置
--- LSP 用 nvim 0.11 原生 vim.lsp，不用 nvim-lspconfig
---------------------------------------------------
-require("lazy").setup({
+    --------------------------------------------------
+    -- 插件配置
+    -- LSP 用 nvim 0.11 原生 vim.lsp，不用 nvim-lspconfig
+    --------------------------------------------------
+    require("lazy").setup({
 
   --------------------------------------------------
   -- GitHub Dark（来自 awesome-nvim-colorschemes）
@@ -48,11 +157,12 @@ require("lazy").setup({
     lazy = false,
     priority = 1000,
     opts = {
-      options = { transparent = true },
+      -- 使用主题自身的背景色，否则切到 github_light 时会透传终端的黑色背景。
+      options = { transparent = false },
     },
     config = function(_, opts)
       require("github-theme").setup(opts)
-      vim.cmd.colorscheme("github_dark")
+      vim.cmd.colorscheme("github_dark_tritanopia")
     end,
   },
 
@@ -77,13 +187,96 @@ require("lazy").setup({
         theme = "auto",
         globalstatus = true,
       },
-      sections = {
-        lualine_c = {
-          { "filename", path = 1 },
-          { "navic", color_correction = "dynamic" },
-        },
+    sections = {
+      lualine_a = {
+        "mode",
       },
+
+      lualine_b = {
+        "branch",
+        "diff",
+        "diagnostics",
+      },
+
+      lualine_c = {
+        { "filename", path = 1 },
+        { "navic", color_correction = "dynamic" },
+      },
+
+      lualine_x = {
+        "filetype",
+      },
+
+      lualine_y = {
+        "progress",
+      },
+
+      lualine_z = {
+        "location",
+      },
+    },
       extensions = { "lazy" },
+    },
+  },
+
+  --------------------------------------------------
+  -- bufferline（顶部 buffer 标签栏）
+  --------------------------------------------------
+  {
+    "akinsho/bufferline.nvim",
+    event = "VeryLazy",
+    dependencies = { "nvim-tree/nvim-web-devicons" },
+    keys = {
+      { "<S-h>", "<cmd>BufferLineCyclePrev<cr>", desc = "Previous buffer" },
+      { "<S-l>", "<cmd>BufferLineCycleNext<cr>", desc = "Next buffer" },
+      { "[b", "<cmd>BufferLineCyclePrev<cr>", desc = "Previous buffer" },
+      { "]b", "<cmd>BufferLineCycleNext<cr>", desc = "Next buffer" },
+      { "<leader>bd", "<cmd>BufferLinePickClose<cr>", desc = "Pick buffer to close" },
+      { "<leader>bo", "<cmd>BufferLineCloseOthers<cr>", desc = "Close other buffers" },
+      { "<leader>bl", "<cmd>BufferLineCloseLeft<cr>", desc = "Close buffers to the left" },
+      { "<leader>br", "<cmd>BufferLineCloseRight<cr>", desc = "Close buffers to the right" },
+      { "<leader>bp", "<cmd>BufferLineTogglePin<cr>", desc = "Toggle buffer pin" },
+    },
+    opts = {
+      options = {
+        mode = "buffers",
+        numbers = "ordinal",
+        close_command = "bdelete %d",
+        right_mouse_command = "bdelete %d",
+        middle_mouse_command = "bdelete %d",
+        left_mouse_command = "buffer %d",
+        indicator = {
+          style = "underline",
+        },
+        buffer_close_icon = "󰅖",
+        modified_icon = "●",
+        close_icon = "",
+        left_trunc_marker = "",
+        right_trunc_marker = "",
+        max_name_length = 30,
+        max_prefix_length = 15,
+        truncate_names = true,
+        tab_size = 18,
+        diagnostics = "nvim_lsp",
+        diagnostics_indicator = function(_, _, diagnostics_dict)
+          local parts = {}
+          if diagnostics_dict.error then
+            table.insert(parts, " " .. diagnostics_dict.error)
+          end
+          if diagnostics_dict.warning then
+            table.insert(parts, " " .. diagnostics_dict.warning)
+          end
+          if diagnostics_dict.info then
+            table.insert(parts, " " .. diagnostics_dict.info)
+          end
+          return " " .. table.concat(parts, " ")
+        end,
+        separator_style = "slant",
+        show_buffer_close_icons = false,
+        show_close_icon = false,
+        always_show_bufferline = true,
+        persist_buffer_sort = true,
+      },
     },
   },
 
@@ -100,6 +293,7 @@ require("lazy").setup({
         { "<leader>f", group = "Find" },
         { "<leader>r", group = "Refactor" },
         { "<leader>c", group = "Code" },
+        { "<leader>b", group = "Buffers" },
       },
     },
     keys = {
@@ -114,7 +308,7 @@ require("lazy").setup({
   },
 
   --------------------------------------------------
-  -- Flash（快速跳转）
+  -- flash（快速跳转）
   --------------------------------------------------
   {
     "folke/flash.nvim",
@@ -277,54 +471,74 @@ require("lazy").setup({
     },
   },
 
-})
+    })
 
---------------------------------------------------
--- 5) 原生 LSP（Neovim 0.11+ 推荐方式）
---------------------------------------------------
--- clangd 配置（不依赖 nvim-lspconfig）
-vim.lsp.config.clangd = {
-  cmd = {
-    "clangd",
-    "--background-index",
-    "--clang-tidy",
-    "--completion-style=detailed",
-    "--header-insertion=never",
-  },
-  filetypes = { "c", "cpp", "objc", "objcpp", "cuda" },
-  root_markers = {
-    ".clangd",
-    ".clang-tidy",
-    ".clang-format",
-    "compile_commands.json",
-    "compile_flags.txt",
-    ".git",
-  },
-  capabilities = require("blink.cmp").get_lsp_capabilities(),
-}
-vim.lsp.enable("clangd")
+    --------------------------------------------------
+    -- 5) 原生 LSP（Neovim 0.11+ 推荐方式）
+    --------------------------------------------------
+    -- clangd 配置（不依赖 nvim-lspconfig）
+    vim.lsp.config.clangd = {
+      cmd = {
+        "clangd",
+        "--background-index",
+        "--clang-tidy",
+        "--completion-style=detailed",
+        "--header-insertion=never",
+      },
+      filetypes = { "c", "cpp", "objc", "objcpp", "cuda" },
+      root_markers = {
+        ".clangd",
+        ".clang-tidy",
+        ".clang-format",
+        "compile_commands.json",
+        "compile_flags.txt",
+        ".git",
+      },
+      capabilities = require("blink.cmp").get_lsp_capabilities(),
+    }
+    vim.lsp.enable("clangd")
 
--- rust-analyzer 配置
-vim.lsp.config.rust_analyzer = {
-  cmd = { "rust-analyzer" },
-  filetypes = { "rust" },
-  root_markers = { "Cargo.toml", "rust-project.json", ".git" },
-  capabilities = require("blink.cmp").get_lsp_capabilities(),
-}
-vim.lsp.enable("rust_analyzer")
+    -- rust-analyzer 配置
+    vim.lsp.config.rust_analyzer = {
+      cmd = { "rust-analyzer" },
+      filetypes = { "rust" },
+      root_markers = { "Cargo.toml", "rust-project.json", ".git" },
+      capabilities = require("blink.cmp").get_lsp_capabilities(),
+    }
+    vim.lsp.enable("rust_analyzer")
 
--- LSP 快捷键（attach 时绑定）
-vim.api.nvim_create_autocmd("LspAttach", {
-  callback = function(ev)
-    local client = vim.lsp.get_client_by_id(ev.data.client_id)
-    if client and client.server_capabilities.documentSymbolProvider then
-      require("nvim-navic").attach(client, ev.buf)
-    end
+    -- LSP 快捷键（attach 时绑定）
+    vim.api.nvim_create_autocmd("LspAttach", {
+      callback = function(ev)
+        local client = vim.lsp.get_client_by_id(ev.data.client_id)
+        if client and client.server_capabilities.documentSymbolProvider then
+          require("nvim-navic").attach(client, ev.buf)
+        end
 
-    vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = ev.buf, desc = "Go to definition" })
-    vim.keymap.set("n", "gr", vim.lsp.buf.references, { buffer = ev.buf, desc = "Find references" })
-    vim.keymap.set("n", "K", vim.lsp.buf.hover, { buffer = ev.buf, desc = "Hover documentation" })
-    vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, { buffer = ev.buf, desc = "Rename symbol" })
-    vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, { buffer = ev.buf, desc = "Code action" })
+        vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = ev.buf, desc = "Go to definition" })
+        vim.keymap.set("n", "gr", vim.lsp.buf.references, { buffer = ev.buf, desc = "Find references" })
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, { buffer = ev.buf, desc = "Hover documentation" })
+        vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, { buffer = ev.buf, desc = "Rename symbol" })
+        vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, { buffer = ev.buf, desc = "Code action" })
+      end
+    })
+
+    -- 保存前使用当前 buffer 中支持格式化的 LSP 自动格式化。
+    local format_group = vim.api.nvim_create_augroup("LspFormatOnSave", { clear = true })
+    vim.api.nvim_create_autocmd("BufWritePre", {
+      group = format_group,
+      callback = function(ev)
+        for _, client in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
+          if client:supports_method("textDocument/formatting") then
+            vim.lsp.buf.format({
+              bufnr = ev.buf,
+              async = false,
+              timeout_ms = 3000,
+            })
+            return
+          end
+        end
+      end
+    })
   end
-})
+end
