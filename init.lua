@@ -99,6 +99,8 @@ end
 
 vim.opt.number = true
 vim.opt.relativenumber = true
+vim.opt.cursorline = true
+vim.opt.cursorlineopt = "number"
 vim.opt.expandtab = true
 vim.opt.tabstop = 4
 vim.opt.shiftwidth = 4
@@ -113,7 +115,7 @@ vim.opt.smartcase = true
 vim.opt.clipboard = "unnamedplus"
 
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = { "c", "cpp" },
+  pattern = { "c", "cpp", "cmake" },
   callback = function()
     vim.opt_local.expandtab = true
     vim.opt_local.tabstop = 2
@@ -179,21 +181,41 @@ if not in_vscode then
     require("lazy").setup({
 
   --------------------------------------------------
-  -- GitHub Dark（来自 awesome-nvim-colorschemes）
+  -- Luna
   --------------------------------------------------
   {
-    "projekt0n/github-nvim-theme",
-    name = "github-theme",
+    "WTFox/luna.nvim",
     lazy = false,
+    accent = 1.0,
     priority = 1000,
     opts = {
-      -- 使用主题自身的背景色，否则切到 github_light 时会透传终端的黑色背景。
-      options = { transparent = false },
+      transparent = false,
+      plugins = { all = true , auto = true, },
     },
+
+    on_colors = function(colors) end,
+    on_highlights = function(highlights, colors) end,
     config = function(_, opts)
-      require("github-theme").setup(opts)
-      vim.cmd.colorscheme("github_dark_tritanopia")
+      require("luna").setup(opts)
+      vim.cmd.colorscheme("luna")
     end,
+  },
+
+  --------------------------------------------------
+  -- mini.icons（通用图标库）
+  --------------------------------------------------
+  {
+    "echasnovski/mini.icons",
+    version = false,
+    opts = {},
+  },
+
+  --------------------------------------------------
+  -- gitsigns（行号栏 Git 变更标记）
+  --------------------------------------------------
+  {
+    "lewis6991/gitsigns.nvim",
+    opts = {},
   },
 
   --------------------------------------------------
@@ -324,6 +346,8 @@ if not in_vscode then
         { "<leader>r", group = "Refactor" },
         { "<leader>c", group = "Code" },
         { "<leader>b", group = "Buffers" },
+        { "<leader>g", group = "Git" },
+        { "<leader>u", group = "UI" },
       },
     },
     keys = {
@@ -397,7 +421,7 @@ if not in_vscode then
     build = ":TSUpdate",
     config = function()
       local treesitter = require("nvim-treesitter")
-      local languages = { "cpp", "c", "rust", "lua", "bash", "markdown", "markdown_inline" }
+      local languages = { "cpp", "c", "rust", "python", "lua", "bash", "markdown", "markdown_inline", "cmake" }
 
       treesitter.setup({
         install_dir = vim.fn.stdpath("data") .. "/site",
@@ -406,7 +430,7 @@ if not in_vscode then
 
       -- 新版 nvim-treesitter 由 Neovim 原生 API 启用高亮。
       vim.api.nvim_create_autocmd("FileType", {
-        pattern = { "cpp", "c", "rust", "lua", "sh", "markdown" },
+        pattern = { "cpp", "c", "rust", "python", "lua", "sh", "markdown", "cmake" },
         callback = function()
           pcall(vim.treesitter.start)
         end,
@@ -466,6 +490,7 @@ if not in_vscode then
       vim.keymap.set("n", "<leader>fg", builtin.live_grep, { desc = "Live grep" })
       vim.keymap.set("n", "<leader>fb", builtin.buffers, { desc = "Find buffers" })
       vim.keymap.set("n", "<leader>fh", builtin.help_tags, { desc = "Help tags" })
+      vim.keymap.set("n", "<leader>fs", builtin.lsp_document_symbols, { desc = "Document symbols" })
     end,
   },
 
@@ -477,8 +502,14 @@ if not in_vscode then
     priority = 1000,
     lazy = false,
     opts = {
+      bigfile = { enabled = true },
       dashboard = { enabled = false },
       explorer = { enabled = true },
+      indent = { enabled = true },
+      input = { enabled = true },
+      lazygit = {},
+      notifier = { enabled = true },
+      zen = {},
       picker = {
         enabled = true,
         sources = {
@@ -489,10 +520,14 @@ if not in_vscode then
           },
         },
       },
+      quickfile = { enabled = true },
+      scope = { enabled = true },
+      statuscolumn = { enabled = true },
       terminal = {
         -- 底部 15 行；不带 cmd 时默认就是 bottom split
         win = { style = "terminal", height = 15 },
       },
+      words = { enabled = true },
     },
     keys = {
       {
@@ -501,6 +536,20 @@ if not in_vscode then
           Snacks.explorer()
         end,
         desc = "File explorer",
+      },
+      {
+        "<leader>uz",
+        function()
+          Snacks.zen()
+        end,
+        desc = "Toggle Zen Mode",
+      },
+      {
+        "<leader>gg",
+        function()
+          Snacks.lazygit()
+        end,
+        desc = "LazyGit",
       },
     },
   },
@@ -540,6 +589,45 @@ if not in_vscode then
       capabilities = require("blink.cmp").get_lsp_capabilities(),
     }
     vim.lsp.enable("rust_analyzer")
+
+    -- Python：ty 提供类型检查、补全和代码导航；Ruff 提供 lint 和格式化。
+    vim.lsp.config.ty = {
+      cmd = { "ty", "server" },
+      filetypes = { "python" },
+      root_markers = { "ty.toml", "pyproject.toml", ".git" },
+      capabilities = require("blink.cmp").get_lsp_capabilities(),
+    }
+    vim.lsp.enable("ty")
+
+    vim.lsp.config.ruff = {
+      cmd = { "ruff", "server" },
+      filetypes = { "python" },
+      root_markers = { "pyproject.toml", "ruff.toml", ".ruff.toml", ".git" },
+      capabilities = require("blink.cmp").get_lsp_capabilities(),
+    }
+    vim.lsp.enable("ruff")
+
+    -- CMake LSP：优先 neocmakelsp（Rust，快、活跃维护），
+    -- 否则回退 cmake-language-server（Python）。
+    if vim.fn.executable("neocmakelsp") == 1 then
+      vim.lsp.config.cmake = {
+        cmd = { "neocmakelsp", "stdio" },
+        filetypes = { "cmake" },
+        root_markers = { "CMakeLists.txt", ".git" },
+        capabilities = require("blink.cmp").get_lsp_capabilities(),
+      }
+      vim.lsp.enable("cmake")
+    elseif vim.fn.executable("cmake-language-server") == 1 then
+      vim.lsp.config.cmake = {
+        cmd = { "cmake-language-server" },
+        filetypes = { "cmake" },
+        root_markers = { "CMakeLists.txt", ".git" },
+        capabilities = require("blink.cmp").get_lsp_capabilities(),
+      }
+      vim.lsp.enable("cmake")
+    else
+      vim.notify("未检测到 CMake LSP，请先运行: brew install neocmakelsp", vim.log.levels.INFO)
+    end
 
     -- LSP 快捷键（attach 时绑定）
     vim.api.nvim_create_autocmd("LspAttach", {
