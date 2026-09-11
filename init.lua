@@ -186,15 +186,15 @@ if not in_vscode then
   {
     "WTFox/luna.nvim",
     lazy = false,
-    accent = 1.0,
     priority = 1000,
     opts = {
+      accent = 1.0,
       transparent = false,
       plugins = { all = true , auto = true, },
+      on_colors = function(colors) end,
+      on_highlights = function(highlights, colors) end,
     },
 
-    on_colors = function(colors) end,
-    on_highlights = function(highlights, colors) end,
     config = function(_, opts)
       require("luna").setup(opts)
       vim.cmd.colorscheme("luna")
@@ -421,12 +421,12 @@ if not in_vscode then
     build = ":TSUpdate",
     config = function()
       local treesitter = require("nvim-treesitter")
-      local languages = { "cpp", "c", "rust", "python", "lua", "bash", "markdown", "markdown_inline", "cmake" }
 
       treesitter.setup({
         install_dir = vim.fn.stdpath("data") .. "/site",
       })
-      treesitter.install(languages)
+      -- 按需手动安装，避免启动时下载或编译 parser：
+      -- :TSInstall cpp c rust python lua bash markdown markdown_inline cmake
 
       -- 新版 nvim-treesitter 由 Neovim 原生 API 启用高亮。
       vim.api.nvim_create_autocmd("FileType", {
@@ -609,12 +609,17 @@ if not in_vscode then
 
     -- CMake LSP：优先 neocmakelsp（Rust，快、活跃维护），
     -- 否则回退 cmake-language-server（Python）。
+    -- macOS 上动态文件监听曾触发 EMFILE；关闭它会影响外部文件变更通知。
+    local cmake_capabilities = vim.tbl_deep_extend("force",
+      require("blink.cmp").get_lsp_capabilities(), {
+        workspace = { didChangeWatchedFiles = { dynamicRegistration = false } },
+      })
     if vim.fn.executable("neocmakelsp") == 1 then
       vim.lsp.config.cmake = {
         cmd = { "neocmakelsp", "stdio" },
         filetypes = { "cmake" },
         root_markers = { "CMakeLists.txt", ".git" },
-        capabilities = require("blink.cmp").get_lsp_capabilities(),
+        capabilities = cmake_capabilities,
       }
       vim.lsp.enable("cmake")
     elseif vim.fn.executable("cmake-language-server") == 1 then
@@ -622,7 +627,7 @@ if not in_vscode then
         cmd = { "cmake-language-server" },
         filetypes = { "cmake" },
         root_markers = { "CMakeLists.txt", ".git" },
-        capabilities = require("blink.cmp").get_lsp_capabilities(),
+        capabilities = cmake_capabilities,
       }
       vim.lsp.enable("cmake")
     else
@@ -654,6 +659,7 @@ if not in_vscode then
           if client:supports_method("textDocument/formatting") then
             vim.lsp.buf.format({
               bufnr = ev.buf,
+              id = client.id,
               async = false,
               timeout_ms = 3000,
             })
